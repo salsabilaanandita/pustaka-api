@@ -496,6 +496,119 @@ router.get(
 
 /*
 |--------------------------------------------------------------------------
+| GET /api/books/search/external
+|--------------------------------------------------------------------------
+| SEARCH BOOKS FROM OPEN LIBRARY
+|--------------------------------------------------------------------------
+*/
+
+router.get(
+  "/search/external",
+  asyncHandler(async (req, res) => {
+    const query = String(req.query.q || "").trim();
+
+    if (!query) {
+      throw new ApiError(
+        400,
+        "Search query (q) is required"
+      );
+    }
+
+    const requestedLimit =
+      Number.parseInt(req.query.limit, 10) || 20;
+
+    const limit = Math.min(
+      40,
+      Math.max(1, requestedLimit)
+    );
+
+    const page = Math.max(
+      1,
+      Number.parseInt(req.query.page, 10) || 1
+    );
+
+    const params = new URLSearchParams({
+      q: query,
+      limit: String(limit),
+      page: String(page),
+      fields: [
+        "key",
+        "title",
+        "author_name",
+        "first_publish_year",
+        "isbn",
+        "publisher",
+        "cover_i",
+        "number_of_pages_median",
+        "subject",
+      ].join(","),
+    });
+
+    let response;
+
+    try {
+      response = await fetch(
+        `https://openlibrary.org/search.json?${params}`,
+        {
+          headers: {
+            Accept: "application/json",
+            "User-Agent": "PustakaBookstore/1.0",
+          },
+        }
+      );
+    } catch (error) {
+      console.error(
+        "Open Library request failed:",
+        error
+      );
+
+      throw new ApiError(
+        502,
+        "Unable to connect to Open Library"
+      );
+    }
+
+    if (!response.ok) {
+      throw new ApiError(
+        502,
+        "Open Library returned an error"
+      );
+    }
+
+    const result = await response.json();
+
+    const items = (result.docs || []).map((book) => ({
+      id: book.key || null,
+      title: book.title || "Untitled",
+      author: book.author_name?.[0] || "Unknown Author",
+      authors: book.author_name || [],
+      isbn: book.isbn?.[0] || null,
+      isbns: book.isbn || [],
+      publisher: book.publisher?.[0] || null,
+      year: book.first_publish_year || null,
+      pages: book.number_of_pages_median || null,
+      category: book.subject?.[0] || null,
+
+      cover: book.cover_i
+        ? `https://covers.openlibrary.org/b/id/${book.cover_i}-L.jpg`
+        : null,
+
+      source: "openlibrary",
+    }));
+
+    res.json({
+      source: "Open Library",
+      query,
+      total: result.numFound || 0,
+      page,
+      limit,
+      items,
+    });
+  })
+);
+
+/*
+|--------------------------------------------------------------------------
 | GET /api/books/:id
 |--------------------------------------------------------------------------
 */
